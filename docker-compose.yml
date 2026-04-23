@@ -1,0 +1,22 @@
+services:
+  dashboard:
+    build:
+      context: .
+      target: dashboard
+    ports:
+      - "8080:8080"
+    command:
+      - -addr=:8080
+      - -services=example-service:default:example:50051
+      - -interval=5s
+    depends_on:
+      - example
+
+  example:
+    build:
+      context: .
+      target: example
+    ports:
+      - "50051:50051"
+    command:
+      - -addr=:50051

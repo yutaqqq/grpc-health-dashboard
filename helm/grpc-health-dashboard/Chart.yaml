@@ -1,0 +1,11 @@
+apiVersion: v2
+name: grpc-health-dashboard
+description: Web dashboard for monitoring gRPC service health in Kubernetes
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - grpc
+  - health
+  - monitoring
+  - kubernetes

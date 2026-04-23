@@ -1,0 +1,31 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/yutaqqq/grpc-health-dashboard
+  pullPolicy: IfNotPresent
+  tag: ""
+
+service:
+  type: ClusterIP
+  port: 8080
+
+dashboard:
+  # Kubernetes namespace to watch. Empty string = all namespaces.
+  namespace: ""
+  # Health check poll interval (e.g. 10s, 30s).
+  interval: 10s
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+serviceAccount:
+  create: true
+  name: ""
+
+rbac:
+  create: true

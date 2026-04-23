@@ -1,0 +1,6 @@
+/dashboard
+/example
+*.test
+*.out
+vendor/
+.env

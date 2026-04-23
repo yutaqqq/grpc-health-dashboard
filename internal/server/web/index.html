@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>gRPC Health Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f1117; color: #e2e8f0; min-height: 100vh; }
+
+    header {
+      background: #1a1d27;
+      border-bottom: 1px solid #2d3148;
+      padding: 1rem 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    h1 { font-size: 1.1rem; font-weight: 600; color: #a78bfa; letter-spacing: -0.02em; }
+    h1 span { color: #6b7280; font-weight: 400; margin-left: 0.5rem; font-size: 0.85rem; }
+
+    #conn {
+      font-size: 0.75rem;
+      padding: 0.25rem 0.8rem;
+      border-radius: 999px;
+      transition: background 0.2s, color 0.2s;
+    }
+    #conn.live         { background: #064e3b; color: #34d399; }
+    #conn.connecting   { background: #1c1917; color: #a3a3a3; }
+    #conn.reconnecting { background: #450a0a; color: #f87171; }
+
+    main { padding: 2rem; }
+
+    #summary {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+      flex-wrap: wrap;
+    }
+    .stat {
+      background: #1a1d27;
+      border: 1px solid #2d3148;
+      border-radius: 0.5rem;
+      padding: 0.75rem 1.25rem;
+      min-width: 120px;
+    }
+    .stat-val { font-size: 1.5rem; font-weight: 700; }
+    .stat-lbl { font-size: 0.7rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.06em; margin-top: 0.1rem; }
+    .stat-val.green  { color: #34d399; }
+    .stat-val.red    { color: #f87171; }
+    .stat-val.orange { color: #fb923c; }
+    .stat-val.gray   { color: #6b7280; }
+
+    #grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 1rem;
+    }
+
+    .card {
+      background: #1a1d27;
+      border: 1px solid #2d3148;
+      border-radius: 0.75rem;
+      padding: 1.25rem;
+      transition: border-color 0.3s;
+    }
+    .card.healthy   { border-color: #065f46; }
+    .card.unhealthy { border-color: #7f1d1d; }
+    .card.degraded  { border-color: #78350f; }
+
+    .card-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem; }
+    .svc-name  { font-weight: 600; font-size: 0.9rem; }
+    .svc-ns    { font-size: 0.72rem; color: #6b7280; margin-top: 0.15rem; }
+    .svc-addr  { font-size: 0.65rem; color: #4b5563; font-family: monospace; margin-top: 0.2rem; }
+
+    .probes { display: flex; flex-direction: column; gap: 0.4rem; }
+    .probe  {
+      display: grid;
+      grid-template-columns: 90px 1fr auto;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.4rem 0.6rem;
+      border-radius: 0.4rem;
+      background: #0f1117;
+    }
+    .probe-name {
+      font-size: 0.7rem;
+      color: #9ca3af;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .badge {
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      justify-self: start;
+    }
+    .badge.SERVING     { background: #064e3b; color: #34d399; }
+    .badge.NOT_SERVING { background: #450a0a; color: #f87171; }
+    .badge.ERROR       { background: #422006; color: #fb923c; }
+    .badge.UNKNOWN     { background: #1c1917; color: #9ca3af; }
+
+    .latency { font-size: 0.68rem; color: #4b5563; text-align: right; }
+    .last-check { font-size: 0.65rem; color: #374151; margin-top: 0.75rem; text-align: right; }
+
+    #empty {
+      text-align: center;
+      padding: 5rem 2rem;
+      color: #4b5563;
+      font-size: 0.875rem;
+      line-height: 1.75;
+    }
+    #empty code {
+      background: #1a1d27;
+      border: 1px solid #2d3148;
+      padding: 0.1rem 0.4rem;
+      border-radius: 0.25rem;
+      font-size: 0.8rem;
+      color: #a78bfa;
+    }
+  </style>
+</head>
+<body>
+<header>
+  <h1>gRPC Health Dashboard <span>real-time probe monitor</span></h1>
+  <span id="conn" class="connecting">● Connecting</span>
+</header>
+<main>
+  <div id="summary">
+    <div class="stat"><div class="stat-val gray" id="s-total">0</div><div class="stat-lbl">Services</div></div>
+    <div class="stat"><div class="stat-val green" id="s-healthy">0</div><div class="stat-lbl">Healthy</div></div>
+    <div class="stat"><div class="stat-val red" id="s-unhealthy">0</div><div class="stat-lbl">Unhealthy</div></div>
+    <div class="stat"><div class="stat-val orange" id="s-errors">0</div><div class="stat-lbl">Errors</div></div>
+  </div>
+  <div id="grid"></div>
+  <div id="empty">
+    No services discovered yet.<br>
+    Add annotation <code>grpc-health-dashboard/enabled: "true"</code> to a Kubernetes Service,<br>
+    or name a port <code>grpc</code>, or pass <code>-services name:namespace:host:port</code>.
+  </div>
+</main>
+<script>
+  const state = {};
+
+  const fmt = {
+    latency(ms) {
+      if (ms < 1)    return '&lt;1ms';
+      if (ms < 1000) return `${Math.round(ms)}ms`;
+      return `${(ms / 1000).toFixed(2)}s`;
+    },
+    ago(iso) {
+      const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+      if (s < 2)  return 'just now';
+      if (s < 60) return `${s}s ago`;
+      return `${Math.floor(s / 60)}m ago`;
+    },
+  };
+
+  function cardClass(probes) {
+    const statuses = probes.map(p => p.status);
+    if (statuses.some(s => s === 'ERROR'))       return 'degraded';
+    if (statuses.some(s => s === 'NOT_SERVING')) return 'unhealthy';
+    if (statuses.every(s => s === 'SERVING'))    return 'healthy';
+    return '';
+  }
+
+  function render() {
+    const grid  = document.getElementById('grid');
+    const empty = document.getElementById('empty');
+    const keys  = Object.keys(state).sort();
+
+    let total = 0, healthy = 0, unhealthy = 0, errors = 0;
+
+    if (keys.length === 0) {
+      grid.innerHTML   = '';
+      empty.style.display = '';
+    } else {
+      empty.style.display = 'none';
+      grid.innerHTML = keys.map(key => {
+        const svc    = state[key];
+        const probes = Object.values(svc.probes).sort((a, b) => a.probe.localeCompare(b.probe));
+        const cls    = cardClass(probes);
+        const latest = probes.map(p => p.checked_at).sort().at(-1) || '';
+
+        total++;
+        if (cls === 'healthy')   healthy++;
+        if (cls === 'unhealthy') unhealthy++;
+        if (cls === 'degraded')  errors++;
+
+        return `<div class="card ${cls}">
+  <div class="card-head">
+    <div>
+      <div class="svc-name">${svc.name}</div>
+      <div class="svc-ns">${svc.namespace}</div>
+      <div class="svc-addr">${probes[0]?.address ?? ''}</div>
+    </div>
+  </div>
+  <div class="probes">${probes.map(p => `
+    <div class="probe">
+      <span class="probe-name">${p.probe}</span>
+      <span class="badge ${p.status}">${p.status.replace('_', '\u00a0')}</span>
+      <span class="latency">${fmt.latency(p.latency_ms)}</span>
+    </div>`).join('')}
+  </div>
+  <div class="last-check">updated ${fmt.ago(latest)}</div>
+</div>`;
+      }).join('');
+
+      // summary counts only updated after rendering all cards
+      document.getElementById('s-total').textContent    = total;
+      document.getElementById('s-healthy').textContent  = healthy;
+      document.getElementById('s-unhealthy').textContent = unhealthy;
+      document.getElementById('s-errors').textContent   = errors;
+    }
+  }
+
+  function handle(r) {
+    const key = `${r.namespace}/${r.service_name}`;
+    if (!state[key]) state[key] = { name: r.service_name, namespace: r.namespace, probes: {} };
+    state[key].probes[r.probe] = r;
+    render();
+  }
+
+  function connect() {
+    const connEl = document.getElementById('conn');
+    connEl.className   = 'connecting';
+    connEl.textContent = '● Connecting';
+
+    const es = new EventSource('/api/stream');
+
+    es.onopen = () => {
+      connEl.className   = 'live';
+      connEl.textContent = '● Live';
+    };
+
+    es.onmessage = e => {
+      try { handle(JSON.parse(e.data)); } catch (_) {}
+    };
+
+    es.onerror = () => {
+      connEl.className   = 'reconnecting';
+      connEl.textContent = '● Reconnecting';
+      es.close();
+      setTimeout(connect, 3000);
+    };
+  }
+
+  setInterval(render, 15000);
+  connect();
+</script>
+</body>
+</html>
